@@ -2,8 +2,10 @@
 
 > **Fuente de verdad del eje AWS del laboratorio.** Complementa `docs/PROJECT.md` (§6, §7, §10).
 > Siguiendo SDD: cada fase de este plan se convierte en un `specs/phase-N.md` antes de escribir código.
-> Fecha de redacción: oct-2026. Precios aproximados de `us-east-1`; **verifica siempre en el
-> [AWS Pricing Calculator](https://calculator.aws/) y en la consola antes de crear un recurso.**
+> Fecha de redacción: oct-2026, actualizado 2026-12-03. Precios aproximados de `us-east-2`
+> — home region de la cuenta real abierta (§1.1). **Verifica siempre en el
+> [AWS Pricing Calculator](https://calculator.aws/) y en la consola antes de crear un
+> recurso.**
 
 ---
 
@@ -45,16 +47,45 @@
 
 > ⚠️ **Acciones que convierten el Free plan en Paid automáticamente** (y vencen tus créditos):
 > crear/unirte a **AWS Organizations**, **Control Tower**, **IAM Identity Center** (SSO), APN, entre otras.
-> Por eso aquí **no** se usa Identity Center: se usan usuario IAM + MFA + roles.
 > Servicios de pago como Macie también pueden forzar el cambio.
+>
+> **Actualización 2026-12-03 (cuenta real abierta):** este plan (v1/v2) asumía que se
+> podía — y debía — evitar IAM Identity Center por completo. La cuenta real abierta el
+> 30-nov-2026 **ya nace** con AWS-managed IAM Identity Center (login vía
+> `https://d-9067642ac7.awsapps.com/start`, rol `AccountFullAccessRole`, sin usuario IAM
+> posible) y con "Proyectos"/"Equipo" visibles en consola, y sigue en **Free plan**
+> (confirmado: USD 100 de crédito "AWS Free Tier", ventana de 182 días). Esto **no
+   encaja** con la regla de arriba tal como la documenta AWS hoy — fuente de esta
+> observación: solo la cuenta misma, **sin confirmación en documentación oficial de AWS**.
+> Posible explicación (no confirmada): un nuevo flujo de alta de cuentas que AWS introdujo
+> el 16-sep-2026, donde las cuentas "viven en proyectos" desde su creación —
+> [builder.aws.com — The $0 AWS account in 2026](https://builder.aws.com/content/3Kkt4kNiDSUnO3n6db2weSNubzE/the-dollar0-aws-account-in-2026-free-plan-credits-guardrails)
+> (artículo de comunidad, no AWS oficial; no detalla el mecanismo de login). La regla
+> vigente ya no es "nunca usar Identity Center" (no fue una elección, no se puede
+> evitar), sino: **no crear una Organization propia, no tocar "Proyectos"/"Equipo", no
+> ampliar Identity Center** más allá de lo que ya existe (CLAUDE.md, guardrail de
+> identidad). Detalle completo, con todas las fuentes y las preguntas abiertas (incluida
+> una confirmada vía ticket de soporte): `specs/phase-0.5.md` §4.7.
 
 ### 1.2 Checklist del primer día (≈ 2 h, y de paso ganas créditos)
 
-- [ ] Crear cuenta → elegir **Free plan**. MFA en root. No volver a usar root.
-- [ ] Usuario IAM `diego-admin` con MFA; credenciales CLI temporales con `aws sts get-session-token` / `assume-role`.
-- [ ] **Bloquear regiones**: política IAM que niegue todo fuera de `us-east-1` (condición `aws:RequestedRegion`).
-- [ ] **AWS Budgets**: plantilla *Zero spend budget* + budget mensual USD 5 con alertas al 50/80/100 % (es además una de las 5 actividades que dan USD 20).
-- [ ] Hacer las otras 4 actividades de "Explore AWS" (EC2 launch+terminate, RDS, Lambda con function URL, Bedrock playground) → +USD 80. **Termina/borra todo lo que creen.** *(El playground de Bedrock aquí es solo para ganar el crédito; el uso real de Bedrock en el producto —categorización de comercios, UC5— llega en las Fases 2–3, ver §3, §7, §14 A8.)*
+- [x] Crear cuenta → **Free plan** (hecho, 30-nov-2026). Login humano único vía IAM
+  Identity Center (MFA + passkey) — no hay usuario IAM `diego-admin` ni access keys en
+  esta cuenta; todo trabajo real usa el rol `AccountFullAccessRole` ya existente
+  (`aws login --profile mp`). Detalle y fuentes: `specs/phase-0.5.md` §4.2, §4.7.
+- [ ] Root: control compensatorio (2FA fuerte en el Gmail de recuperación) hasta que un
+  ticket de soporte confirme el modelo de esta cuenta — **sin fijar ni recuperar** la
+  contraseña de root todavía. Ver `docs/aws/RUNBOOK.md` §1.2–1.3.
+- [x] **Bloqueo de región — ya lo impone AWS, no una política propia**: el home region de
+  esta cuenta es **`us-east-2`** (no `us-east-1`); la CLI deniega explícitamente cualquier
+  región distinta. Fuente: observación directa en esta cuenta, sin confirmar en
+  documentación oficial (`specs/phase-0.5.md` §4.7).
+- [x] **AWS Budgets**: budget mensual USD 5 con alertas 50/85/100 % creado desde el
+  widget (`moneypulse-monthly-5usd`, hecho). *Zero spend budget* pendiente en Terraform.
+- [ ] Otras actividades de "Explore AWS" (EC2, RDS, Lambda, Bedrock playground) →
+  **marcadas "no disponibles en este modelo de cuenta"**, no pendientes: esta cuenta solo
+  muestra USD 100 "AWS Free Tier", sin el widget de actividades adicionales que esta
+  sección describía. Ver `docs/aws/RUNBOOK.md` §2.
 - [ ] Billing preferences: activar alertas de Free Tier por email. Activar **Cost Anomaly Detection** (gratis).
 - [ ] Verificar en Service Quotas el límite de **concurrencia de Lambda** (en cuentas nuevas puede ser muy bajo) y el *account-level throttle* de API Gateway. Anótalos: son datos de entrada de las pruebas de picos.
 - [ ] Verificar si el Free plan permite **EKS y MSK** en tu cuenta (consola → intentar el asistente de creación sin confirmar). Si no, ver §12 (Fase 7, opción B).
@@ -311,6 +342,15 @@ flowchart LR
 | **WAF** *(opcional, lab de 1 día)* | Reglas managed + rate-based sobre API Gateway | Managed rule groups, rate-based rules, por qué no dejarlo encendido | ~USD 5–6/mes si queda encendido; `destroy` el mismo día |
 | **Terraform + GitHub Actions** | Todo | Estado remoto, módulos, plan en PR, OIDC | Gratis |
 
+> ⚠️ **Riesgo de región para ACM + CloudFront, a verificar antes de Fase 4.** CloudFront
+> exige el certificado ACM en **`us-east-1`**, siempre, sin excepción —
+> [Requirements for using SSL/TLS certificates with CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html)
+> (doc oficial de AWS). Esta cuenta tiene su *home region* fija en `us-east-2` (§1.1); si
+> el bloqueo de región de la cuenta es tan estricto como el mensaje de la CLI sugiere,
+> pedir un certificado en `us-east-1` podría quedar denegado. **No verificado todavía**
+> — se comprueba cuando el dominio propio del lab mTLS lo necesite (Fase 4, §4.4), no
+> ahora.
+
 ---
 
 ## 4. API Gateway a fondo
@@ -340,7 +380,7 @@ Fragmento de la definición OpenAPI (REST):
 x-amazon-apigateway-integration:
   type: aws
   httpMethod: POST
-  uri: arn:aws:apigateway:us-east-1:sqs:path/${AccountId}/moneypulse-ingest
+  uri: arn:aws:apigateway:us-east-2:sqs:path/${AccountId}/moneypulse-ingest
   credentials: ${ApiGwToSqsRoleArn}          # rol con sqs:SendMessage solo a esa cola
   requestParameters:
     integration.request.header.Content-Type: "'application/x-www-form-urlencoded'"
@@ -523,6 +563,21 @@ Cada caso se convierte en un escenario k6 en `load-tests/k6/` y en criterios ver
 - **Riesgo:** sin control, un pico de comercios desconocidos (p. ej. UC3, Black Friday) multiplica las llamadas a Bedrock, dispara su throttling y además el costo (por token, sin tier always-free).
 - **Estrategia:** (1) **caché por nombre de comercio normalizado** en DynamoDB (`MERCHANT_CAT#<nombre-normalizado>`) — un comercio nuevo solo invoca a Bedrock una vez, nunca en duplicados o picos del mismo comercio; (2) en **modo always-on**, Resilience4j (circuit breaker + timeout + bulkhead) corre dentro de la **Lambda `categorizer`** alrededor de la llamada — esa Lambda vive fuera de la VPC específicamente para poder hacer esta llamada sin NAT (ver §2 "Cómo leerlo"); *fallback* = `category = UNCATEGORIZED`, el mensaje sigue a `SQS ledger` igual (el ledger nunca se bloquea por Bedrock), y un evento `CategorizationDeferred` que un job de EventBridge Scheduler reintenta luego; timeout corto + DLQ con *redrive* manual en la propia Lambda. En **modo lab (EKS)** la misma estrategia de resiliencia corre en el `processor`, que llama a Bedrock directo (nodos en subred pública, sin el problema de VPC).
 - **Criterio:** con Bedrock degradado (throttling/errores inyectados al 50 % en la prueba), la ingesta no cae y el backlog de "por categorizar" se resuelve tras restablecerse. Además: costo medido y documentado en `docs/perf/` (USD por 1 000 comercios nuevos, antes y después de la caché).
+- **Riesgo de región (nuevo, a verificar en Fase 2–3, no ahora):** esta cuenta tiene su
+  *home region* fija en `us-east-2` (§1.1). El perfil de inferencia geográfico
+  `us.anthropic.*` (Claude) invocado desde `us-east-2` puede enrutar internamente a
+  `us-east-1` o `us-west-2` — si el bloqueo de región de esta cuenta es tan estricto como
+  el de una *SCP* de Control Tower, ese enrutamiento interno podría fallar aunque la
+  llamada original se haga desde `us-east-2` (comportamiento documentado por AWS para
+  SCPs que no permiten todos los destinos — [Supported Regions and models for inference profiles](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html),
+  [Geographic cross-Region inference](https://docs.aws.amazon.com/bedrock/latest/userguide/geographic-cross-region-inference.html)).
+  Alternativa **in-region** confirmada en documentación oficial: **Claude Haiku 4.5** es
+  invocable directamente en `us-east-2` vía el endpoint `bedrock-mantle` con el ID
+  `anthropic.claude-haiku-4-5` —
+  [model card de Claude Haiku 4.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.md).
+  **Amazon Nova Pro no** tiene esa opción in-region, solo vía perfil geográfico —
+  [model card de Nova Pro](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.md).
+  No se decide ahora cuál usar — se prueba contra la cuenta real al llegar a Fase 2–3.
 
 ### UC6 — Cierre de mes: detección de suscripciones
 - **Situación:** proceso batch nocturno que analiza el mes de cada usuario.
@@ -614,7 +669,7 @@ Semana 0 = día en que abres la cuenta Free plan (después de terminar Fase 0 lo
 | Fase | Semanas | Foco (PROJECT.md) | Entregables AWS | Verificación (resumen) |
 |---|---|---|---|---|
 | **0** | antes de la cuenta | Walking skeleton local | Terminar tareas 7–16 del spec. Nada en AWS. | Criterios V1–V12 actuales. |
-| **0.5** | 0 | Paso 0 | §1.2 completo; `infra/terraform/bootstrap` (estado remoto + rol OIDC); `ci.yml`. | Budget activo; `terraform plan` desde Actions sin llaves; acceso denegado fuera de `us-east-1`. |
+| **0.5** | 0 | Paso 0 | §1.2 completo; `infra/terraform/bootstrap` (estado remoto + rol OIDC); `ci.yml`. | Budget activo; `terraform plan` desde Actions sin llaves; acceso denegado fuera de `us-east-2`. |
 | **1** | 1–4 | Slice full-stack + React | S3 + CloudFront (OAC) para la PWA; **Cognito** (PKCE); **HTTP API** con JWT authorizer y scopes; Lambda `read-api`; **RDS** en subred privada + IAM auth; VPC sin NAT. Deploy por pipeline. | Login → lista de transacciones desde RDS vía HTTP API; ruta sin scope → 403; test BOLA verde. |
 | **2** | 5–9 | Núcleo event-driven + concurrencia | `libs/ledger-core` con puerto `MerchantCategorizer` (adaptador `rules` + primera llamada **Bedrock** en happy path, sin resiliencia aún, dentro de la **Lambda `categorizer`**); **SQS ingest + SQS ledger + DLQ**; `ledger-writer` (Powertools batch + idempotency); **DynamoDB** single-table + Streams; **EventBridge** bus; **SNS** fan-out de alertas. Local: Avro + **Glue Schema Registry** en Kafka (compose). | UC4 verde (duplicados); evento en RDS + agregado en DynamoDB; esquema Avro rechaza cambio incompatible; comercio no reconocido por reglas vuelve categorizado por Bedrock. |
 | **3** | 10–11 | Resiliencia y disponibilidad | DLQ + redrive, fallos parciales en lote, Resilience4j en el `categorizer` (always-on) / processor (lab EKS), `@RetryableTopic`/DLT en Kafka, job de migración Flyway separado, UC5 (circuit breaker + caché por comercio sobre Bedrock). Opcional: **AppConfig** (`bedrock.enabled`, `streaming_core`). | Mensaje venenoso termina en DLQ sin bloquear el lote; CB abre/cierra en test; UC5 verde con Bedrock degradado; costo por 1 000 comercios nuevos documentado. |
@@ -665,7 +720,7 @@ Semana 0 = día en que abres la cuenta Free plan (después de terminar Fase 0 lo
 | A5 | LocalStack: cambios recientes de licencia de la edición gratuita | Verificar; alternativas: DynamoDB Local + ElasticMQ en Testcontainers | 2 |
 | A6 | Cuota de concurrencia Lambda baja en cuentas nuevas | Diseñar con ella (es un buen limitador); pedir aumento si bloquea UC1 | 0.5 / 6 |
 | A7 | Ventana de 6 meses vs ritmo de aprendizaje de React | Fases 1 y 6 son las de mayor riesgo de retraso; recortar UC3/UC6 antes que seguridad o EKS | continuo |
-| A8 | Modelo de Bedrock y control de costo (la ubicación de red ya está resuelta: Lambda `categorizer` sin VPC, §2). **Pendiente:** los modelos Claude recientes en Bedrock se invocan vía *cross-region inference profiles* (la petición puede ejecutarse en una región distinta a la de origen para balancear capacidad); el deny de región del rol `moneypulse-admin` (`specs/phase-0.5.md` §4.2) y de cualquier rol futuro del `categorizer` debe permitir explícitamente las regiones destino del *inference profile* elegido, no solo `us-east-1` | On-demand (nunca Provisioned Throughput); Claude Haiku o Amazon Nova Micro (el más barato disponible al decidir); caché por comercio en DynamoDB antes de medir volumen real; cortar la llamada a Bedrock durante las pruebas de carga de k6 (UC1/UC3) salvo que el escenario sea explícitamente sobre UC5 | 2 |
+| A8 | Modelo de Bedrock y control de costo (la ubicación de red ya está resuelta: Lambda `categorizer` sin VPC, §2). **Pendiente:** los modelos Claude recientes en Bedrock se invocan vía *cross-region inference profiles* (la petición puede ejecutarse en una región distinta a la de origen para balancear capacidad); el bloqueo de región de esta cuenta (home region `us-east-2`, impuesto por AWS, no por un rol propio — §1.1, `specs/phase-0.5.md` §4.2) debe permitir — o no bloquear — las regiones destino del *inference profile* elegido; alternativa in-region confirmada (Claude Haiku 4.5 vía `bedrock-mantle`) documentada en §7 UC5 | On-demand (nunca Provisioned Throughput); Claude Haiku 4.5 (in-region, ver §7 UC5) o Amazon Nova (verificar disponibilidad in-region antes de elegir); caché por comercio en DynamoDB antes de medir volumen real; cortar la llamada a Bedrock durante las pruebas de carga de k6 (UC1/UC3) salvo que el escenario sea explícitamente sobre UC5 | 2 |
 | A9 | Ventana de borrado de KMS CMK y de la rotación en Secrets Manager (§1.3 "lab con fecha de borrado") | Programar el borrado (KMS ≥7 días, Secrets Manager 7–30 días) como parte del cierre de la Fase 4/del lab, no dejarlos indefinidos | 4 |
 | A10 | Cuántas sesiones de ECS Fargate y cuándo correrlas | 1 sesión de 1–2 h es suficiente para medir costo/hora, cold start y esfuerzo operativo del ADR; repetir solo si el número sale ruidoso | 7 |
 
@@ -682,3 +737,10 @@ Semana 0 = día en que abres la cuenta Free plan (después de terminar Fase 0 lo
 - [AWS Glue Schema Registry](https://aws.amazon.com/about-aws/whats-new/2020/11/control-evolution-data-streams-using-aws-glue-schema-registry/)
 - [Lambda quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html) · [Por qué la cuota de Lambda es menor en cuentas nuevas (Classmethod)](https://dev.classmethod.jp/articles/tsnote-lambda-why-is-the-quota-for-lambda-in-the-new-aws-account-lower-than-the-quota-for-lambda-in-the-other-aws-account-en/)
 - [AWS Free Tier explicado 2026 (Rackspace, fuente secundaria)](https://spot.rackspace.com/blog/aws-free-tier)
+- [Getting started with account access manager — AWS IAM](https://docs.aws.amazon.com/IAM/latest/UserGuide/account-access-manager-getting-started.html) *(descarta que esto sea "account access manager" clásico — exige Organization + Identity Center org-instance ya habilitados a mano, §4.7 de `specs/phase-0.5.md`)*
+- [The $0 AWS account in 2026: Free plan, credits, guardrails (builder.aws.com, comunidad, no oficial)](https://builder.aws.com/content/3Kkt4kNiDSUnO3n6db2weSNubzE/the-dollar0-aws-account-in-2026-free-plan-credits-guardrails)
+- [Requirements for using SSL/TLS certificates with CloudFront — ACM debe pedirse en us-east-1](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html)
+- [Geographic cross-Region inference — Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/geographic-cross-region-inference.html)
+- [Supported Regions and models for inference profiles — Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html)
+- [Model card — Claude Haiku 4.5 (in-region en us-east-2 vía `bedrock-mantle`)](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.md)
+- [Model card — Amazon Nova Pro (no in-region en us-east-2, solo geo)](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.md)

@@ -7,42 +7,55 @@
 > mínima necesaria en la tabla de hallazgos de `specs/phase-0.5.md` §6 — **nunca** un
 > secreto, access key o ID de cuenta completo en texto plano (este repo es público).
 
-## 1. Cuenta y usuario administrador (prerequisito estricto de todo lo demás)
+## 1. Cuenta y acceso humano (prerequisito estricto de todo lo demás)
 
-- [ ] **1.1 Crear la cuenta AWS** → elegir explícitamente **Free plan** (no Paid plan,
-  AWS-PLAN.md §1.1). Habilitar **MFA en root** inmediatamente. No volver a usar root
-  después de este paso salvo emergencia documentada.
-- [ ] **1.2 Usuario IAM `diego-admin`** con MFA propio (credencial distinta de root).
-  **Solo para el primer bootstrap de Terraform**, adjuntarle temporalmente
-  `AdministratorAccess` directo — es la única forma de crear, sin nada previo, el bucket de
-  estado, el proveedor OIDC y el rol de administración (`specs/phase-0.5.md` §4.2). Generar
-  una access key de este usuario para ese primer `apply`.
-- [ ] **1.3 Tras el primer `terraform apply` de `bootstrap/`** (que ya creó el rol
-  `moneypulse-admin` con MFA + bloqueo de región — spec §4.2): **quitar
-  `AdministratorAccess` de `diego-admin`** y dejarlo únicamente con `sts:AssumeRole` sobre
-  `moneypulse-admin`. De aquí en adelante, todo trabajo de consola/CLI se hace asumiendo
-  ese rol (con MFA), nunca con el usuario directo. La access key del paso 1.2 se rota o se
-  elimina una vez hecho este cambio.
+> Esta cuenta no sigue el modelo clásico que asumían v1/v2 de este runbook (usuario IAM
+> `diego-admin` + rol de administración propio): nace con AWS-managed IAM Identity Center
+> y sin usuario IAM posible. Ver `specs/phase-0.5.md` §4.7 para las fuentes de cada
+> hallazgo.
 
-## 2. Las 5 actividades de "Explore AWS" (dan hasta USD 20 de crédito)
+- [x] **1.1 Cuenta AWS creada** (30-nov-2026) en **Free plan**. Login humano único vía el
+  portal de IAM Identity Center gestionado por AWS (`https://d-9067642ac7.awsapps.com/start`),
+  con MFA (TOTP) + passkey ya configurados — no existe usuario IAM ni access key en esta
+  cuenta. Acceso a todo trabajo real (consola, CLI, Terraform `apply`) vía el rol
+  `AccountFullAccessRole` ya existente, asumido con `aws login --profile mp` o desde el
+  portal — nunca con un usuario IAM propio, porque no lo hay (`specs/phase-0.5.md` §4.2).
+- [ ] **1.2 Root — control compensatorio, sin tocar la contraseña todavía.** La página
+  clásica de sign-in ofrece "Root user" con el correo de la cuenta; "IAM → Administración
+  del acceso raíz" solo expone dos acciones delegables (borrar política de bucket S3 / de
+  cola SQS). **No recuperar ni fijar la contraseña de root** hasta que el ticket de 1.3
+  confirme el modelo de esta cuenta. Control compensatorio mientras tanto: verificar que
+  el Gmail de recuperación de la cuenta tiene **verificación en dos pasos fuerte** (app de
+  autenticación o passkey — no solo SMS), porque es la única puerta de entrada a un root
+  recuperable por correo y se protege como si root ya tuviera contraseña.
+- [ ] **1.3 Abrir un ticket de soporte (plan Basic, gratis)** pidiendo a AWS que confirme:
+  (a) qué es esta cuenta — ¿"Management account" de una Organization real, o parte de un
+  nuevo flujo de alta de cuentas (AWS cambió el alta el 16-sep-2026, según
+  [builder.aws.com](https://builder.aws.com/content/3Kkt4kNiDSUnO3n6db2weSNubzE/the-dollar0-aws-account-in-2026-free-plan-credits-guardrails),
+  fuente de comunidad, no oficial)?; (b) qué es la cuenta `247011206409` que aparece en
+  los roles AWS-managed confiados; (c) si tocar "Proyectos"/"Equipo" en la consola
+  arriesga el Free plan; (d) si existe una contraseña de root recuperable y si conviene
+  fijarla y protegerla con MFA propio. Registrar la respuesta en `specs/phase-0.5.md` §4.7
+  con la fuente (el ticket), no una suposición.
+- [ ] **1.4 Documentar la duración de sesión de `aws login --profile mp`** la primera vez
+  que expire, en `specs/phase-0.5.md` §4.7 — no se asume un número de horas sin haberlo
+  observado.
 
-El crédito **solo se gana haciendo cada actividad desde el widget "Explore AWS" de la
-consola** — recrear el mismo recurso por fuera del widget (p. ej. con Terraform) no cuenta
-para el crédito. Son **5**, no 4:
+## 2. Créditos y actividades de "Explore AWS"
 
-- [ ] **2.1 Crear el budget mensual de USD 5 desde el widget** (con alertas 50/80/100 %).
-  Esta es, en sí misma, una de las 5 actividades. **No lo crees con Terraform** — créalo
-  aquí a mano y luego impórtalo al estado (`specs/phase-0.5.md` §4.5, tarea 7). El
-  *Zero-spend budget* es independiente de este crédito y **sí** lo crea Terraform
-  directamente, sin pasar por el widget.
-- [ ] **2.2 EC2**: lanzar una instancia y terminarla.
-- [ ] **2.3 RDS**: lanzar una instancia y eliminarla.
-- [ ] **2.4 Lambda**: crear una función con *function URL* y borrarla.
-- [ ] **2.5 Bedrock playground**: usarlo una vez. *(Solo para el crédito; el uso real de
-  Bedrock en el producto llega en Fases 2–3 — no se adelanta nada aquí, AWS-PLAN.md §3,
-  §7, §14 A8.)*
-
-**Terminar/borrar todo lo creado en 2.2–2.4 al completar cada una.**
+- [x] **2.1 Budget mensual de USD 5 creado desde el widget** (`moneypulse-monthly-5usd`),
+  con alertas real 50/85/100 % y previsto 100 %, dos correos verificados (requisito de
+  AWS vigente desde 30-sep-2026). El *Zero-spend budget* es independiente de este crédito
+  y **sí** lo crea Terraform directamente, sin pasar por el widget. Pendiente: importarlo
+  al estado (`specs/phase-0.5.md` §4.5, tarea 7).
+- [ ] **2.2–2.5 EC2 / RDS / Lambda / Bedrock playground — marcadas "no disponibles en
+  este modelo de cuenta", no pendientes.** Esta cuenta solo muestra **USD 100 "AWS Free
+  Tier"** (vence 30-nov-2027), *owning account* "Management account" — no se ve el widget
+  de "Explore AWS" con las actividades que daban hasta USD 20 (y hasta USD 80 más) que
+  describía `docs/aws/AWS-PLAN.md` §1.2/§1.4 en versiones anteriores. **No se adivina**
+  si estas actividades existen en otra parte de la consola o si el programa de créditos
+  cambió para este modelo de cuenta — se re-revisa si aparecen más adelante, y se incluye
+  en la pregunta del ticket de soporte (§1.3).
 
 ## 3. Disponibilidad de EKS, MSK y Bedrock en este Free plan
 
@@ -55,10 +68,18 @@ para el crédito. Son **5**, no 4:
   creación como forma de comprobarlo. Si la consola no lo deja claro, abrir un ticket de
   soporte (plan Basic, gratis) en vez de arrancar la creación para "ver si deja".
 - [ ] **3.2** Verificar **acceso a modelos de Bedrock** ("Model access" en la consola de
-  Bedrock) para al menos un modelo económico (Claude Haiku / Amazon Nova Micro) — esto sí
-  es seguro de comprobar sin costo, a diferencia de EKS/MSK. *Si la página "Model access"
-  ya no existe (Bedrock la fue retirando progresivamente): el acceso se habilita solo con
-  la **primera invocación** al modelo, y los modelos de Anthropic en Bedrock pueden pedir
+  Bedrock) para al menos un modelo económico. Según la documentación oficial de AWS,
+  **Claude Haiku 4.5 es invocable in-region en `us-east-2`** vía el endpoint
+  `bedrock-mantle` con el ID directo `anthropic.claude-haiku-4-5` (sin perfil de
+  inferencia) —
+  [model card de Claude Haiku 4.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.md).
+  **Amazon Nova Pro no** es invocable in-region en `us-east-2`, solo vía perfil geográfico
+  —
+  [model card de Nova Pro](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.md).
+  No se verificó Nova Micro; no se adivina su disponibilidad in-region. Esto solo es
+  seguro de comprobar sin costo, a diferencia de EKS/MSK. *Si la página "Model access" ya
+  no existe (Bedrock la fue retirando progresivamente): el acceso se habilita solo con la
+  **primera invocación** al modelo, y los modelos de Anthropic en Bedrock pueden pedir
   rellenar un **formulario de caso de uso** una sola vez antes de responder. Registrar en
   §3.3 si apareció ese formulario y si quedó resuelto.*
 - [ ] **3.3** Registrar los tres resultados en `specs/phase-0.5.md` §6.

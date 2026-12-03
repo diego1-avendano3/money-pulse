@@ -18,6 +18,17 @@
 > administración con MFA (§4.2), ajusta permisos y *trust policy* del rol OIDC (§4.3),
 > corrige el conteo de actividades de crédito y el manejo del budget (§4.5), vuelve
 > bloqueante tflint/checkov (§4.4), y mueve el runbook manual a su propio archivo (§4.6).
+>
+> **Revisión v3** (2026-12-03, cuenta real abierta — reemplaza el modelo de v1/v2, no lo
+> complementa): la cuenta no sigue el modelo clásico de IAM que asumían v1/v2. Nace con
+> **AWS-managed IAM Identity Center** y una **región de origen fija** (`us-east-2`, no
+> `us-east-1`), sin usuario IAM ni access keys posibles — hallazgo empírico, sin
+> confirmación en documentación oficial de AWS (ver `docs/aws/AWS-PLAN.md` §1.1). Se
+> reemplaza el modelo de identidad de §3.2/§4.2 (usuario `diego-admin` + rol
+> `moneypulse-admin` asumido con MFA) por acceso humano directo vía `aws login` al rol
+> `AccountFullAccessRole` ya existente; se elimina la *deny policy* de región propia (ya
+> la impone AWS a nivel de cuenta, no Terraform); se añade §4.7 (hallazgos de identidad,
+> fuentes y preguntas abiertas) y se rellena la tabla de hallazgos de §6.
 
 ---
 
@@ -26,11 +37,13 @@
 Resultados observables al terminar la fase. No describen implementación.
 
 1. **Cuenta operativa con guardrails de costo activos.** Existe una cuenta AWS en **Free
-   plan**, con MFA en root (root nunca se vuelve a usar) y un usuario IAM `diego-admin`
-   con MFA cuyo único permiso directo es `sts:AssumeRole` sobre un rol de administración
-   (§4.2). Acceso bloqueado a cualquier región distinta de `us-east-1` **en ese rol**, y un
-   *Zero-spend budget* + un budget mensual de USD 5 con alertas al 50/80/100 %, ambos bajo
-   control de Terraform.
+   plan**, con login humano único vía IAM Identity Center (MFA + passkey) — no hay usuario
+   IAM `diego-admin` ni access keys, ver §4.2 — y verificación en dos pasos fuerte
+   (app/passkey) en el Gmail de recuperación de la cuenta (root, §4.7 — sin tocar la
+   contraseña de root hasta confirmación de soporte). Acceso bloqueado por AWS a cualquier
+   región distinta de `us-east-2` **a nivel de cuenta** (no impuesto por Terraform, §4.2),
+   y un *Zero-spend budget* + un budget mensual de USD 5 con alertas al 50/80/100 %, ambos
+   bajo control de Terraform.
 2. **Estado remoto de Terraform operativo en S3.** `infra/terraform/bootstrap/` existe, se
    aplicó una primera vez con backend local, y su estado quedó **migrado a un backend S3**
    con *locking* nativo — ya no queda ningún estado local de ningún módulo.
@@ -65,7 +78,7 @@ Fuera de la Fase 0.5. Cada exclusión indica la fase donde entra (ver `docs/aws/
 | Resumen mensual, data lake (S3 Parquet/Glue/Athena), ECS Fargate, AppConfig opcional | Fase 6–7 | Fuera del camino crítico de esta fase por definición (AWS-PLAN.md §0). |
 | Lab EKS / MSK: creación real de clúster | Fase 7 | En Fase 0.5 **solo se verifica elegibilidad** por Billing (outcome 6, `RUNBOOK.md` §3) — nunca el asistente de creación. |
 | Módulos de Terraform más allá de `bootstrap/` (`api-rest-mtls`, `rds`, `dynamodb`, `sqs-with-dlq`, …) | Fases 1+ | Se escriben cuando la fase que los necesita llega. |
-| `terraform apply` ejecutado desde GitHub Actions | Nunca en CI — ver §4.3 | `apply` siempre lo corre el humano, con el rol `moneypulse-admin` asumido. El workflow de *deploy* con aprobación manual (`deploy-always-on.yml`, AWS-PLAN.md §11) es de una fase posterior. |
+| `terraform apply` ejecutado desde GitHub Actions | Nunca en CI — ver §4.3 | `apply` siempre lo corre el humano, con `AccountFullAccessRole` (`aws login --profile mp`, §4.2). El workflow de *deploy* con aprobación manual (`deploy-always-on.yml`, AWS-PLAN.md §11) es de una fase posterior. |
 
 **Regla de scope** (heredada de `specs/phase-0.md` §2): ningún cambio de esta fase debe
 introducir dependencias, configuración o abstracciones cuyo único propósito sea una fase
@@ -79,33 +92,38 @@ Reglas que esta fase debe respetar. Derivadas de `CLAUDE.md` y `docs/aws/AWS-PLA
 
 ### 3.1 Cuenta y guardrails de costo
 - **Free plan únicamente** (nunca Paid plan) — AWS-PLAN.md §1.1.
-- **Nunca** AWS Organizations, Control Tower, ni IAM Identity Center (SSO): cualquiera de
-  los tres convierte el Free plan en Paid automáticamente y vence los créditos
-  (AWS-PLAN.md §1.1, nota ⚠️).
-- Región única: **`us-east-1`**, forzada por una *deny policy* (`aws:RequestedRegion`)
-  **en el rol de administración**, no en el usuario (ver §3.2).
+- **Esta cuenta ya nace con AWS-managed IAM Identity Center** y una estructura tipo
+  Organization (hallazgo empírico de esta sesión, sin confirmar en doc oficial de AWS —
+  AWS-PLAN.md §1.1, §4.7). A diferencia de v1/v2 de este spec, esto **no** se evitó ni se
+  puede evitar: no fue una elección de diseño. Regla vigente: **no crear una Organization
+  propia, no tocar "Proyectos"/"Equipo" en la consola, no ampliar Identity Center** más
+  allá de lo que ya existe (CLAUDE.md, guardrail de identidad).
+- Región única: **`us-east-2`** — impuesta por AWS **a nivel de cuenta** (mensaje de la
+  AWS CLI: "the home region for this account is us-east-2. Regional services outside the
+  home region are denied"; fuente: observación directa en esta cuenta, no doc oficial —
+  §4.7), no por una *deny policy* que este proyecto deba crear (a diferencia de v1/v2
+  de este spec, ver §3.2 y §4.2).
 - Todo recurso de Terraform lleva las etiquetas `project=moneypulse`, `owner=diego`, y
   `env=always-on|lab`; **`ttl=<fecha>` para recursos efímeros, `ttl=none` para recursos
-  permanentes** (el bucket de estado, el rol OIDC, el rol `moneypulse-admin`) — vía
-  `default_tags` del provider.
+  permanentes** (el bucket de estado, el rol OIDC) — vía `default_tags` del provider.
+  `AccountFullAccessRole` es gestionado por AWS, no por Terraform, y no lleva estas
+  etiquetas.
 - El rol de solo-plan (OIDC) **no puede** crear ninguno de los recursos de la lista negra
   de AWS-PLAN.md §1.3, ni ningún recurso en absoluto más allá de `plan`/lectura (§3.2).
 
-### 3.2 Identidad y acceso — usuario, rol de administración, rol de CI
+### 3.2 Identidad y acceso — login humano y rol de CI
 
-Tres identidades distintas, cada una con el mínimo necesario:
+**Dos identidades, no tres** (v1/v2 de este spec diseñaban un usuario IAM + un rol de
+administración propio; esa capa no existe en esta cuenta — §4.7):
 
 | Identidad | Quién/qué la usa | Permisos directos | Cómo se protege |
 |---|---|---|---|
-| Usuario IAM `diego-admin` | El humano, para autenticarse | **Ninguno más que `sts:AssumeRole`** sobre `moneypulse-admin` (tras el bootstrap inicial, §4.2) | MFA propio; la access key por sí sola no da acceso a ningún servicio sin pasar por el rol |
-| Rol `moneypulse-admin` | El humano, asumido con MFA, para todo trabajo real de consola/CLI/Terraform `apply` | Permisos de administración | `sts:AssumeRole` exige `aws:MultiFactorAuthPresent = true`; *deny policy* por región (`aws:RequestedRegion != us-east-1`) adjunta al rol |
-| Rol `moneypulse-github-plan` (OIDC) | GitHub Actions, para `terraform plan` | `ReadOnlyAccess` (AWS managed) + `s3:PutObject`/`s3:DeleteObject` **solo** sobre `<bucket>/*.tflock` | *Trust policy* con `aud` + `sub` acotados (§4.3); nunca `apply` |
+| Login humano (IAM Identity Center) | El humano, para autenticarse en consola y CLI | Ninguno directo — solo acceso al portal de Identity Center | MFA (TOTP) + passkey (ya configurado, hallazgo §4.7) |
+| Rol `AccountFullAccessRole` (gestionado por AWS) | El humano, vía consola o `aws login --profile mp`, para **todo** trabajo real de consola/CLI/Terraform `apply` | Acceso total a la cuenta (equivalente a administrador) | Credenciales temporales emitidas por el login de Identity Center (TTL de sesión — a confirmar y documentar una vez observado, §4.7); bloqueo de región `us-east-2` impuesto por AWS a nivel de cuenta (§3.1) |
+| Rol `moneypulse-github-plan` (OIDC) | GitHub Actions, para `terraform plan` | `ReadOnlyAccess` (AWS managed) + `s3:PutObject`/`s3:DeleteObject` **solo** sobre `<bucket>/*.tflock` | *Trust policy* con `aud` + `sub` acotados (§4.3); nunca `apply`. **Sin verificar**: si un `aws_iam_role`/proveedor OIDC "clásico" se puede crear bajo este modelo de cuenta — se comprueba en la tarea 5 de §5, no se asume (§4.7) |
 
-**Una access key de `diego-admin` comprometida, sola, no permite nada**: sin el segundo
-factor de `sts:AssumeRole` (MFA), no hay ninguna acción posible más allá de intentar
-asumir el rol — y eso también exige MFA. Todo criterio de verificación que implique una
-acción real en AWS (p. ej. V2) se ejecuta **con el rol `moneypulse-admin` ya asumido**, no
-con las credenciales base de `diego-admin`.
+Justificación de usar `AccountFullAccessRole` sin un rol de menor privilegio intermedio,
+y de que Claude Code nunca lo use: §4.2 (decisión explícita).
 
 ### 3.3 Terraform
 - Estado remoto en **S3 con *locking* nativo de S3** (`use_lockfile = true`, sin tabla
@@ -155,9 +173,11 @@ El argumento original de este spec (v1) decía que el backend remoto no se podí
 `bootstrap/` porque "depende del bucket que él mismo crea" — eso es cierto **solo durante
 el primer `apply`**, no después. La secuencia real:
 
-1. **Primer `apply` con backend `local`**: `bootstrap/` crea el bucket S3 (versionado,
-   SSE-S3, bloqueo de acceso público), el proveedor OIDC, el rol `moneypulse-github-plan`
-   y el rol `moneypulse-admin` (§4.2), con su estado en un `.tfstate` local.
+1. **Primer `apply` con backend `local`**, ejecutado directamente con `AccountFullAccessRole`
+   (`AWS_PROFILE=mp`, §4.2 — no hace falta ningún privilegio temporal previo, a diferencia
+   de v1/v2 de este spec): `bootstrap/` crea el bucket S3 (versionado, SSE-S3, bloqueo de
+   acceso público), el proveedor OIDC y el rol `moneypulse-github-plan`, con su estado en
+   un `.tfstate` local.
 2. **Se añade el bloque `backend "s3" { ... use_lockfile = true }`** al propio módulo
    `bootstrap/`, apuntando al bucket que el paso 1 acaba de crear.
 3. **`terraform init -migrate-state`**: Terraform copia el estado local al bucket S3 y
@@ -171,21 +191,38 @@ Después del paso 3, el runner de GitHub Actions **sí** tiene acceso al estado 
 necesita para funcionar — corrigiendo el defecto de diseño de la v1, donde ese job no
 podía funcionar porque el estado nunca salía de la máquina local.
 
-### 4.2 Usuario humano, rol de administración con MFA, y el primer bootstrap
+### 4.2 Acceso humano directo con `AccountFullAccessRole` (sin bootstrap de privilegio)
 
-- `diego-admin` (usuario IAM, creado a mano — `RUNBOOK.md` §1) empieza con
-  `AdministratorAccess` adjunto **directamente**, única y exclusivamente para poder
-  ejecutar el primer `terraform apply` de §4.1 (no hay ningún rol todavía que asumir).
-- Ese primer `apply` crea, entre otras cosas, el rol `moneypulse-admin`: *trust policy* que
-  permite a `diego-admin` asumirlo **solo si** `aws:MultiFactorAuthPresent = true`; lleva
-  adjunta la política de administración más la *deny policy* de región
-  (`aws:RequestedRegion != us-east-1` → `Deny *`).
-- Inmediatamente después (`RUNBOOK.md` §1.3), se **quita** `AdministratorAccess` de
-  `diego-admin` y se le deja solo `sts:AssumeRole` sobre `moneypulse-admin`. Desde ese
-  momento, ningún trabajo (incluyendo los `apply` de las tareas 4–8 de §5) se hace con las
-  credenciales base de `diego-admin` — todo pasa por el rol asumido con MFA.
-- Esto es deliberadamente una secuencia de "privilegio temporal → rol permanente con
-  segundo factor", un patrón estándar de *bootstrap* de cuentas AWS nuevas, no un atajo.
+**Decisión explícita (reemplaza por completo la secuencia de v1/v2 de este §4.2):** el
+acceso humano diario, incluyendo todos los `apply` de Terraform, se hace con el rol
+`AccountFullAccessRole` ya existente (gestionado por AWS, no creado por este proyecto),
+asumido vía `aws login --profile mp` (CLI) o el portal de Identity Center (consola). No
+hay usuario IAM, no hay access key, no hay secuencia de "privilegio temporal → rol
+permanente" que ejecutar — ese patrón de v1/v2 asumía un modelo clásico de cuenta que esta
+cuenta no tiene (§4.7).
+
+- **Por qué acceso total y no un rol de menor privilegio intermedio** (como el
+  `moneypulse-admin` de v1/v2, con su propia *deny policy* de región): es un laboratorio
+  de **una sola persona**; el riesgo que `moneypulse-admin` mitigaba —una access key o un
+  usuario comprometido con permisos amplios— no existe aquí, porque no hay credencial de
+  larga vida en absoluto: `aws login` emite credenciales **siempre temporales**, detrás de
+  MFA + passkey en el login de Identity Center (§3.2). Añadir un segundo rol de menor
+  privilegio encima de eso sería una capa de *least privilege* sin un segundo usuario del
+  que protegerse.
+- **Alternativa descartada:** un rol de menor privilegio para el trabajo del día a día,
+  reservando `AccountFullAccessRole` solo para tareas administrativas puntuales. Se
+  descarta por la misma razón — no hay a quién limitarle el acceso en un lab de una
+  persona —, pero se **revisa** si el proyecto deja de ser de una sola persona (por
+  ejemplo, si se suma un colaborador) o si AWS permite crear roles IAM "clásicos" con
+  permisos acotados dentro de este modelo de cuenta (§4.7, sin verificar todavía).
+- **Claude Code nunca usa el perfil `mp` ni ejecuta comandos contra AWS** — todo `apply`,
+  `aws login` y verificación con credenciales reales lo ejecuta el humano (CLAUDE.md,
+  guardrail de ejecución). Esto es, en sí mismo, el control compensatorio: ninguna sesión
+  automatizada tiene jamás credenciales de `AccountFullAccessRole`.
+- La *deny policy* de región que v1/v2 adjuntaban a `moneypulse-admin` **no se recrea**:
+  AWS ya la impone a nivel de cuenta (§3.1, §4.7) — recrearla en Terraform sería
+  redundante y, si el mecanismo de bloqueo real no es una *identity/resource policy*
+  estándar, podría no tener ningún efecto.
 
 ### 4.3 Qué hace CI y qué no hace
 
@@ -224,7 +261,7 @@ para STS aunque el `sub` coincida. Permisos del rol: `ReadOnlyAccess` (AWS manag
 una política inline que permite `s3:PutObject`/`s3:DeleteObject` **únicamente** sobre
 `arn:aws:s3:::<bucket>/*.tflock` (el *lockfile* que el *native locking* de S3 crea y borra
 en cada `plan`, incluso de solo lectura). Ningún job corre `terraform apply` — eso es
-responsabilidad exclusiva del humano con el rol `moneypulse-admin` (§4.2), y el workflow de
+responsabilidad exclusiva del humano con `AccountFullAccessRole` (§4.2), y el workflow de
 *deploy* con aprobación manual (`deploy-always-on.yml`, AWS-PLAN.md §11) es de una fase
 posterior.
 
@@ -253,11 +290,48 @@ con Terraform en vez de con el widget perdería ese crédito. Resolución:
 
 ### 4.6 Runbook manual: archivo propio
 
-Las tareas de consola (creación de cuenta, MFA, las 5 actividades de crédito, verificación
-de EKS/MSK/Bedrock, billing preferences, Service Quotas) y la rutina de cierre de sesión
-viven en [`docs/aws/RUNBOOK.md`](../docs/aws/RUNBOOK.md), no en este spec — un documento
-operativo se actualiza con cada sesión de trabajo contra la cuenta real; este spec es la
-fuente de verdad de *qué* debe cumplirse (§6), no el procedimiento paso a paso.
+Las tareas de consola (creación de cuenta, MFA, las actividades de crédito disponibles,
+verificación de EKS/MSK/Bedrock, billing preferences, Service Quotas) y la rutina de
+cierre de sesión viven en [`docs/aws/RUNBOOK.md`](../docs/aws/RUNBOOK.md), no en este spec
+— un documento operativo se actualiza con cada sesión de trabajo contra la cuenta real;
+este spec es la fuente de verdad de *qué* debe cumplirse (§6), no el procedimiento paso a
+paso.
+
+### 4.7 Hallazgos de identidad del modelo de cuenta real, fuentes y preguntas abiertas
+
+Hallazgos registrados el 2026-12-03, al abrir la cuenta real (creada 2026-11-30, Free
+plan, ventana de 182 días → ~2027-05-31). Cada afirmación lleva su fuente; donde no hay
+fuente oficial, se marca explícitamente — no se adivina (CLAUDE.md, "Flag when something
+in the spec is ambiguous instead of guessing").
+
+| Hallazgo | Fuente | Confianza |
+|---|---|---|
+| Login vía portal de IAM Identity Center gestionado por AWS (`https://d-9067642ac7.awsapps.com/start`), MFA TOTP + passkey, sin usuario IAM ni access keys | Observación directa en esta cuenta | Empírico — verificado en esta cuenta |
+| Consola usa `AccountFullAccessRole`, *trust policy* confía en el servicio `account-access`; hay roles AWS-managed confiados a la cuenta `247011206409` | Observación directa (consola IAM de esta cuenta) | Empírico — no se pudo confirmar en doc oficial qué es la cuenta `247011206409` (ver pregunta abierta 3) |
+| `aws configure sso` falla con `ForbiddenException` ("user not authorized for this Identity Center instance"); `aws login --profile mp` funciona y da credenciales temporales de `AccountFullAccessRole` en `us-east-2` | Observación directa (CLI de esta cuenta) | Empírico |
+| Región de origen fija `us-east-2`; mensaje de la CLI: "the home region for this account is us-east-2. Regional services outside the home region are denied" | Observación directa (CLI de esta cuenta) | Empírico — no se encontró esta frase exacta en documentación pública de AWS |
+| El feature "account access manager" existe en IAM, pero según [la guía de AWS](https://docs.aws.amazon.com/IAM/latest/UserGuide/account-access-manager-getting-started.html) requiere una Organization y una instancia *organization* de IAM Identity Center ya habilitadas a mano, y una URL de portal con formato `https://[Tenant-ID].account-access.[Region].app.aws` — **no coincide** con la URL `awsapps.com/start` ni con el flujo de esta cuenta | [docs.aws.amazon.com — Getting started with account access manager](https://docs.aws.amazon.com/IAM/latest/UserGuide/account-access-manager-getting-started.html) | Documentado, pero **descarta** esta hipótesis como explicación completa de lo observado |
+| AWS lanzó el 16-sep-2026 un nuevo flujo de alta de cuentas donde "accounts live in projects" y se fija un límite de gasto mensual — coincide con "Proyectos"/"Equipo" visto en consola, pero el artículo no detalla el mecanismo de login ni la región de origen | [builder.aws.com — The $0 AWS account in 2026](https://builder.aws.com/content/3Kkt4kNiDSUnO3n6db2weSNubzE/the-dollar0-aws-account-in-2026-free-plan-credits-guardrails) (artículo de comunidad, no documentación oficial de AWS) | Débil — coincide parcialmente, no confirma el mecanismo completo |
+| Un perfil de inferencia geográfico `us.anthropic.*` invocado desde `us-east-2` puede enrutar a `us-east-1`, `us-east-2` o `us-west-2`; si el bloqueo de región de esta cuenta funciona como una *SCP* de Control Tower, un enrutamiento a un destino no permitido puede fallar (caso documentado por AWS para SCPs que no permiten todos los destinos) | [docs.aws.amazon.com — Supported Regions and models for inference profiles](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html); [docs.aws.amazon.com — Geographic cross-Region inference](https://docs.aws.amazon.com/bedrock/latest/userguide/geographic-cross-region-inference.html) | Documentado para el mecanismo general; **no verificado** si el bloqueo de esta cuenta es ese mismo mecanismo (AWS-PLAN.md §3) |
+| Claude Haiku 4.5 es invocable **in-region** en `us-east-2` vía el endpoint `bedrock-mantle` con el ID directo `anthropic.claude-haiku-4-5` (sin perfil de inferencia); Amazon Nova Pro **no** lo es (solo vía perfil geográfico) | [docs.aws.amazon.com — Claude Haiku 4.5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.md); [docs.aws.amazon.com — Amazon Nova Pro model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.md) | Documentado — pendiente de probar en la cuenta real (Fase 2–3, no esta fase) |
+| ACM exige el certificado en `us-east-1` para CloudFront, siempre, independientemente de la región de origen de la cuenta | [docs.aws.amazon.com — Requirements for using SSL/TLS certificates with CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html) | Verificado en documentación oficial; **no verificado** si el bloqueo de región de esta cuenta permite solicitar el certificado en `us-east-1` (AWS-PLAN.md §4.4) |
+
+**Preguntas abiertas (no se resuelven adivinando — se verifican antes de construir sobre
+ellas):**
+1. ¿Se puede crear un `aws_iam_role` / proveedor OIDC "clásico" bajo este modelo de
+   cuenta? Se prueba en la tarea 5 de §5.
+2. ¿El bloqueo de región de esta cuenta es una *SCP* (afecta el enrutamiento interno de
+   Bedrock) o un mecanismo distinto? Relevante para Fase 2–3, no bloquea esta fase.
+3. ¿Qué es exactamente la cuenta `247011206409`, y es esta cuenta una "Management
+   account" de una Organization real? Se pide confirmación a soporte (`RUNBOOK.md` §1,
+   nuevo paso).
+4. ¿Cuál es la duración de sesión de `aws login`? Se documenta aquí una vez observada, no
+   se inventa un número.
+5. ¿Existe una contraseña de root recuperable por el correo de la cuenta, y debe
+   protegerse con MFA propio además del MFA de Identity Center? Se trata en
+   `RUNBOOK.md` §1 — sin fijar ni recuperar la contraseña hasta que soporte confirme el
+   modelo (control compensatorio mientras tanto: verificación en dos pasos fuerte en el
+   Gmail de recuperación de la cuenta).
 
 ---
 
@@ -276,21 +350,24 @@ de `RUNBOOK.md` (consola, sin commit de código — se marcan con checkbox en es
    (`project`/`env`/`owner`/`ttl`, con `ttl=none` para los recursos permanentes de este
    módulo), backend `local` inicial.
 4. **`feat(infra): S3 state bucket with native locking`** — bucket versionado, SSE-S3,
-   bloqueo de acceso público, bucket policy deny-HTTP. Se aplica con backend local
-   (`diego-admin` con `AdministratorAccess` temporal — `RUNBOOK.md` §1.2).
-5. **`feat(infra): admin role with MFA and region lock, GitHub OIDC plan-only role`** —
-   `moneypulse-admin` (MFA obligatoria para asumirlo, *deny policy* de región) y
-   `moneypulse-github-plan` (OIDC, *trust policy* `aud`+`sub`, `ReadOnlyAccess` +
-   `s3:PutObject`/`DeleteObject` solo sobre `*.tflock`). Mismo `apply` que la tarea 4 o
-   inmediatamente después, todavía con backend local.
+   bloqueo de acceso público, bucket policy deny-HTTP. Se aplica con backend local,
+   directamente con `AccountFullAccessRole` (`AWS_PROFILE=mp`) — sin bootstrap de
+   privilegio previo (§4.2).
+5. **`feat(infra): GitHub OIDC plan-only role`** — `moneypulse-github-plan` (OIDC, *trust
+   policy* `aud`+`sub`, `ReadOnlyAccess` + `s3:PutObject`/`DeleteObject` solo sobre
+   `*.tflock`). Mismo `apply` que la tarea 4 o inmediatamente después, todavía con backend
+   local. **Primera prueba de la pregunta abierta 1 de §4.7**: si este `apply` falla por
+   restricciones del modelo de cuenta, se documenta aquí y se revisa el diseño antes de
+   seguir — no se asume que funcionará.
 6. **`chore(infra): migrate bootstrap state to S3 backend`** — añade el bloque
    `backend "s3" { use_lockfile = true, ... }`; `terraform init -migrate-state`; confirma
-   que el `.tfstate` ya vive en el bucket (§4.1) y borra el local. **Después de esta
-   tarea**, `RUNBOOK.md` §1.3 (quitar `AdministratorAccess` de `diego-admin`) se ejecuta.
-7. **`feat(infra): region lock enforcement and cost budgets`** — aplica/confirma la *deny
-   policy* de región sobre el rol `moneypulse-admin` (si no quedó ya cubierta en la tarea
-   5); `aws_budgets_budget` para el Zero-spend budget (directo); bloque `import` para el
-   budget de USD 5 creado a mano (`RUNBOOK.md` §2.1, decisión §4.5).
+   que el `.tfstate` ya vive en el bucket (§4.1) y borra el local. No requiere ningún paso
+   de `RUNBOOK.md` después (a diferencia de v1/v2: no hay `diego-admin` del que quitar
+   permisos).
+7. **`feat(infra): cost budgets`** — `aws_budgets_budget` para el Zero-spend budget
+   (directo); bloque `import` para el budget de USD 5 creado a mano (`RUNBOOK.md` §2.1,
+   decisión §4.5). Sin *deny policy* de región que aplicar — ya la impone AWS a nivel de
+   cuenta (§3.1, §4.2).
 8. **`ci: workflow for build, blocking infra lint and OIDC terraform plan`** — **hecha
    parcialmente**: `.github/workflows/ci.yml` con los jobs `build` y `web` de §4.3,
    `permissions: contents: read` a nivel de workflow, `concurrency` por rama, Actions de
@@ -310,16 +387,16 @@ Compuerta ejecutable. La fase está terminada cuando **todos** pasan.
 
 | # | Criterio | Comando / comprobación |
 |---|---|---|
-| V1 | La cuenta es Free plan, con MFA en root y en `diego-admin`. | Billing console → "Free plan"; IAM → MFA activo en root y en `diego-admin`. |
-| V2 | Una llamada a cualquier servicio en una región distinta de `us-east-1` es denegada, **con el rol `moneypulse-admin` asumido** (no con `diego-admin` directo, que no tiene permisos propios). | `aws sts assume-role --role-arn <arn-moneypulse-admin> --role-session-name check --serial-number <mfa-arn> --token-code <código>` seguido de `aws ec2 describe-instances --region us-west-2` con esas credenciales temporales → `AccessDenied` explícito por la *deny policy* de región. |
-| V3 | `diego-admin` no tiene permisos directos más allá de `sts:AssumeRole`. | `aws iam list-attached-user-policies --user-name diego-admin` y `list-user-policies` → ninguna política de administración adjunta; solo la policy que permite `sts:AssumeRole` sobre `moneypulse-admin`. |
+| V1 | La cuenta es Free plan, con MFA + passkey en el login de IAM Identity Center y verificación en dos pasos fuerte en el Gmail de recuperación de la cuenta (root). | Billing console → "Free plan"; Identity Center → MFA/passkey activos; Gmail de la cuenta → 2FA con app/passkey activo. |
+| V2 | Una llamada a cualquier servicio en una región distinta de `us-east-2` es denegada, con `AccountFullAccessRole` ya asumido vía `aws login`. | `aws login --profile mp` seguido de `aws ec2 describe-instances --profile mp --region us-west-2` → denegado explícitamente por el bloqueo de región de la cuenta (§3.1, §4.7). |
+| V3 | No existe ningún usuario IAM ni access key de larga vida en la cuenta — el único camino de acceso humano es Identity Center → `AccountFullAccessRole`. | `aws iam list-users --profile mp` → lista vacía; `aws iam list-access-keys` no aplica (no hay usuario al que consultar). |
 | V4 | El Zero-spend budget y el budget mensual de USD 5 existen, con alertas, y el segundo está bajo Terraform. | `aws budgets describe-budgets --account-id <id>` muestra ambos con *notification thresholds* 50/80/100 %; `terraform -chdir=infra/terraform/bootstrap plan` tras el `import` de la tarea 7 muestra cero cambios sobre el recurso del budget de USD 5. |
 | V5 | Cost Anomaly Detection y las alertas de Free Tier están activas. | `aws ce get-anomaly-monitors` devuelve ≥1 monitor activo; Billing preferences muestra "Receive Free Tier Usage Alerts" habilitado. |
 | V6 | El estado de Terraform vive **en S3**, no local, y el *locking* nativo funciona. | `terraform -chdir=infra/terraform/bootstrap state list` devuelve los recursos (prueba de que el backend remoto es el real, no uno local); durante un `terraform plan` en curso, `aws s3 ls s3://<bucket>/` muestra un objeto `*.tflock` que desaparece al terminar. |
 | V7 | `terraform plan` corre desde GitHub Actions **sin llaves de acceso de larga vida**. | **No verificable todavía** — el job `terraform-plan` no existe hasta que `infra/terraform/bootstrap` exista (§4.3). |
 | V8 | CI corre en cada push y en cada PR. | Un commit a `main` y un PR de prueba disparan `ci.yml`; el job `build` corre Gradle (con Testcontainers, los 3 módulos) y el job `web` corre `npm run test` + build de `apps/web`; ambos en verde, de forma independiente, en los dos disparadores. |
 | V9 | tflint/checkov **bloquean** el pipeline si hay hallazgos no suprimidos explícitamente. | **No verificable todavía** — el job `lint-infra` no existe hasta que `infra/` exista (§4.3). |
-| V10 | Todo recurso de Terraform creado lleva las etiquetas obligatorias, incluyendo `ttl=none` en los permanentes. | `aws resourcegroupstaggingapi get-resources --tag-filters Key=project,Values=moneypulse` **y** `aws iam list-role-tags --role-name moneypulse-admin` (y lo mismo para `moneypulse-github-plan`) muestran `project`, `owner`, `env` y `ttl=none`. |
+| V10 | Todo recurso de Terraform creado lleva las etiquetas obligatorias, incluyendo `ttl=none` en los permanentes. | `aws resourcegroupstaggingapi get-resources --tag-filters Key=project,Values=moneypulse` **y** `aws iam list-role-tags --role-name moneypulse-github-plan` muestran `project`, `owner`, `env` y `ttl=none`. `AccountFullAccessRole` no se evalúa aquí — no es un recurso de Terraform (§3.1). |
 | V11 | El rol `moneypulse-github-plan` no puede hacer `apply` ni tocar recursos de la lista negra. | `aws iam list-attached-role-policies --role-name moneypulse-github-plan` → `ReadOnlyAccess`; `aws iam get-role-policy --role-name moneypulse-github-plan --policy-name <inline>` → el documento JSON solo permite `s3:PutObject`/`DeleteObject` sobre `arn:aws:s3:::<bucket>/*.tflock`, nada más de escritura. |
 | V12 | Cuotas de entrada quedan registradas. | Este spec (tabla abajo) contiene el valor numérico de la cuota de concurrencia de Lambda y del *throttle* de cuenta de API Gateway. |
 | V13 | Disponibilidad de EKS/MSK/Bedrock queda registrada, sin haber intentado crear un clúster. | Este spec (tabla abajo) registra, para cada uno, lo que Billing → Free Tier mostró (nunca el resultado de un asistente de creación avanzado); y si el acceso a modelos de Bedrock quedó habilitado. |
@@ -341,8 +418,9 @@ Compuerta ejecutable. La fase está terminada cuando **todos** pasan.
 | Decisión | Estado | Se revisa en |
 |---|---|---|
 | §4.1 Migración de `bootstrap/` a backend S3 (sin excepción permanente) | **elegida** | — |
-| §4.2 Secuencia privilegio temporal → rol `moneypulse-admin` con MFA | **elegida** | — |
+| §4.2 Acceso humano directo con `AccountFullAccessRole`, sin bootstrap de privilegio ni rol propio de menor privilegio | **elegida** | Si el proyecto deja de ser de una sola persona, o si §4.7 pregunta 1 muestra que sí se pueden crear roles IAM acotados en este modelo |
 | §4.3 CI nunca hace `apply`, solo `plan`; permisos mínimos por job | **elegida** | Fase 1 (nace `deploy-always-on.yml`) |
 | §4.4 tflint/checkov bloqueantes desde el commit 1 | **elegida (cerrada)** | — |
 | §4.5 Budget de USD 5 importado, Zero-spend creado por Terraform | **elegida** | — |
+| §4.7 Preguntas abiertas (rol OIDC bajo este modelo, mecanismo del bloqueo de región, identidad de la cuenta `247011206409`, TTL de `aws login`, root) | pendiente de verificar | Tarea 5 de §5 (rol OIDC); ticket de soporte (`RUNBOOK.md` §1); Fase 2–3 (Bedrock) |
 | §6 Cuotas Lambda/API Gateway y disponibilidad EKS/MSK/Bedrock | pendiente de medir | AWS-PLAN.md §14 A1, A6 |
