@@ -37,3 +37,13 @@ desktop.ini
 !.env.example
 *.pem
 *.key
+
+# --- Terraform (specs/phase-0.5.md §3.3) ---
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+# .terraform.lock.hcl is NOT ignored — it pins provider versions and is versioned on purpose.
