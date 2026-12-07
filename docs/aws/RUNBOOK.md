@@ -44,6 +44,19 @@
 - [ ] **1.4 Documentar la duración de sesión de `aws login --profile mp`** la primera vez
   que expire, en `specs/phase-0.5.md` §4.7 — no se asume un número de horas sin haberlo
   observado.
+- [x] **1.5 Credenciales de Terraform con `aws login` — procedimiento, causa raíz no
+  confirmada.** Un `terraform plan` falló con `"No valid credential sources found"` (el
+  provider AWS buscaba credenciales de EC2 IMDS) en una sesión de terminal más antigua; en
+  una terminal donde se acababa de correr `aws login --profile mp`, `plan` y `apply`
+  funcionaron sin ningún paso extra. **Causa raíz no confirmada** — candidatas sin
+  descartar: vencimiento de la sesión de `aws login` (ver 1.4), o que el provider AWS de
+  Terraform no refresca sola la credencial de `aws login` dentro de una terminal ya abierta.
+  **Procedimiento documentado mientras tanto:** correr `aws login --profile mp` justo antes
+  de cada sesión de Terraform (cada `init`/`plan`/`apply`), no solo una vez al día.
+  **Alternativa sin probar todavía, si vuelve a fallar:**
+  `aws configure export-credentials --profile mp --format powershell | Invoke-Expression`
+  (exporta la credencial vigente del perfil a variables de entorno de la sesión de
+  PowerShell actual, en vez de depender de que el provider la relea del perfil).
 
 ## 2. Créditos y actividades de "Explore AWS"
 
