@@ -47,7 +47,8 @@
 
 ## 2. Créditos y actividades de "Explore AWS"
 
-- [x] **2.1 Budget mensual de USD 5 creado desde el widget** (`moneypulse-monthly-5usd`),
+- [x] **2.1 Budget mensual de USD 5 creado desde la página Presupuestos de la consola**
+  (la actividad de crédito igual se acreditó; `moneypulse-monthly-5usd`),
   con alertas real 50/85/100 % y previsto 100 %, dos correos verificados (requisito de
   AWS vigente desde 30-sep-2026). El *Zero-spend budget* es independiente de este crédito
   y **sí** lo crea Terraform directamente, sin pasar por el widget. Pendiente: importarlo

@@ -281,7 +281,8 @@ el recurso desde el widget de la consola**, incluyendo el budget mensual de USD 
 de las 5 actividades que dan crédito, no una tarea de Terraform (`RUNBOOK.md` §2). Crearlo
 con Terraform en vez de con el widget perdería ese crédito. Resolución:
 
-- **Budget mensual USD 5**: se crea a mano en el widget (`RUNBOOK.md` §2.1). Luego se trae
+- **Budget mensual USD 5**: se crea a mano en la página Presupuestos de la consola (la
+  actividad de crédito igual se acreditó; `RUNBOOK.md` §2.1). Luego se trae
   bajo control de Terraform con un bloque declarativo `import { to = ..., id = ... }`
   (Terraform ≥ 1.5) apuntando al recurso ya existente; `terraform plan` debe mostrar cero
   cambios antes de considerarlo importado correctamente.
