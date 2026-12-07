@@ -28,15 +28,19 @@
   el Gmail de recuperación de la cuenta tiene **verificación en dos pasos fuerte** (app de
   autenticación o passkey — no solo SMS), porque es la única puerta de entrada a un root
   recuperable por correo y se protege como si root ya tuviera contraseña.
-- [ ] **1.3 Abrir un ticket de soporte (plan Basic, gratis)** pidiendo a AWS que confirme:
+- [x] **1.3 Ticket de soporte abierto** (plan Basic, gratis) pidiendo a AWS que confirme:
   (a) qué es esta cuenta — ¿"Management account" de una Organization real, o parte de un
   nuevo flujo de alta de cuentas (AWS cambió el alta el 16-sep-2026, según
   [builder.aws.com](https://builder.aws.com/content/3Kkt4kNiDSUnO3n6db2weSNubzE/the-dollar0-aws-account-in-2026-free-plan-credits-guardrails),
   fuente de comunidad, no oficial)?; (b) qué es la cuenta `247011206409` que aparece en
   los roles AWS-managed confiados; (c) si tocar "Proyectos"/"Equipo" en la consola
   arriesga el Free plan; (d) si existe una contraseña de root recuperable y si conviene
-  fijarla y protegerla con MFA propio. Registrar la respuesta en `specs/phase-0.5.md` §4.7
-  con la fuente (el ticket), no una suposición.
+  fijarla y protegerla con MFA propio.
+  **Caso `179665903000369`**, enviado 2026-12-07 — Cuenta y facturación → Account,
+  gravedad "pregunta general", SLA de respuesta ≤ 24 h, idioma español (beta), contactos:
+  correo de la cuenta + correo personal. **Estado: abierto, pendiente de respuesta.**
+  Registrar la respuesta en `specs/phase-0.5.md` §4.7 con la fuente (el ticket), no una
+  suposición.
 - [ ] **1.4 Documentar la duración de sesión de `aws login --profile mp`** la primera vez
   que expire, en `specs/phase-0.5.md` §4.7 — no se asume un número de horas sin haberlo
   observado.
@@ -47,15 +51,16 @@
   con alertas real 50/85/100 % y previsto 100 %, dos correos verificados (requisito de
   AWS vigente desde 30-sep-2026). El *Zero-spend budget* es independiente de este crédito
   y **sí** lo crea Terraform directamente, sin pasar por el widget. Pendiente: importarlo
-  al estado (`specs/phase-0.5.md` §4.5, tarea 7).
-- [ ] **2.2–2.5 EC2 / RDS / Lambda / Bedrock playground — marcadas "no disponibles en
-  este modelo de cuenta", no pendientes.** Esta cuenta solo muestra **USD 100 "AWS Free
-  Tier"** (vence 30-nov-2027), *owning account* "Management account" — no se ve el widget
-  de "Explore AWS" con las actividades que daban hasta USD 20 (y hasta USD 80 más) que
-  describía `docs/aws/AWS-PLAN.md` §1.2/§1.4 en versiones anteriores. **No se adivina**
-  si estas actividades existen en otra parte de la consola o si el programa de créditos
-  cambió para este modelo de cuenta — se re-revisa si aparecen más adelante, y se incluye
-  en la pregunta del ticket de soporte (§1.3).
+  al estado (`specs/phase-0.5.md` §4.5, tarea 7). **Las actividades de crédito sí
+  funcionan**: esta actividad acreditó **+USD 20** (verificado en consola el 2026-12-07 —
+  el saldo pasó de USD 100 a USD 120; quedan 176 días de plan gratuito). Corrige un
+  hallazgo anterior de este runbook que las daba por no disponibles en este modelo de
+  cuenta.
+- [ ] **2.2–2.5 EC2 / RDS / Lambda / Bedrock playground — pendientes.** La lista de
+  actividades de "Explore AWS" no se localizó como un widget único en la consola, pero
+  dado que 2.1 sí acreditó, se prueba cada una **desde el propio servicio** (EC2, RDS,
+  Lambda, Bedrock) en vez de buscar un widget central — no se asume que no estén
+  disponibles.
 
 ## 3. Disponibilidad de EKS, MSK y Bedrock en este Free plan
 

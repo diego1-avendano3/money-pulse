@@ -82,10 +82,12 @@
   documentación oficial (`specs/phase-0.5.md` §4.7).
 - [x] **AWS Budgets**: budget mensual USD 5 con alertas 50/85/100 % creado desde el
   widget (`moneypulse-monthly-5usd`, hecho). *Zero spend budget* pendiente en Terraform.
-- [ ] Otras actividades de "Explore AWS" (EC2, RDS, Lambda, Bedrock playground) →
-  **marcadas "no disponibles en este modelo de cuenta"**, no pendientes: esta cuenta solo
-  muestra USD 100 "AWS Free Tier", sin el widget de actividades adicionales que esta
-  sección describía. Ver `docs/aws/RUNBOOK.md` §2.
+- [x] **Corrección (2026-12-07):** las actividades de crédito de "Explore AWS" sí
+  funcionan en esta cuenta — crear el budget de USD 5 acreditó **+USD 20** (USD 100 →
+  USD 120), aunque el widget con las 5 actividades listadas no se localizó como tal en la
+  consola. Otras actividades (EC2, RDS, Lambda, Bedrock playground) quedan **pendientes**,
+  a probar cada una desde su propio servicio. Ver `docs/aws/RUNBOOK.md` §2 y
+  `specs/phase-0.5.md` §4.7.
 - [ ] Billing preferences: activar alertas de Free Tier por email. Activar **Cost Anomaly Detection** (gratis).
 - [ ] Verificar en Service Quotas el límite de **concurrencia de Lambda** (en cuentas nuevas puede ser muy bajo) y el *account-level throttle* de API Gateway. Anótalos: son datos de entrada de las pruebas de picos.
 - [ ] Verificar si el Free plan permite **EKS y MSK** en tu cuenta (consola → intentar el asistente de creación sin confirmar). Si no, ver §12 (Fase 7, opción B).
