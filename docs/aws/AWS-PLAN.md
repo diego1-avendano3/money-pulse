@@ -80,8 +80,9 @@
   esta cuenta es **`us-east-2`** (no `us-east-1`); la CLI deniega explícitamente cualquier
   región distinta. Fuente: observación directa en esta cuenta, sin confirmar en
   documentación oficial (`specs/phase-0.5.md` §4.7).
-- [x] **AWS Budgets**: budget mensual USD 5 con alertas 50/85/100 % creado desde el
-  widget (`moneypulse-monthly-5usd`, hecho). *Zero spend budget* pendiente en Terraform.
+- [x] **AWS Budgets**: budget mensual USD 5 con alertas 50/85/100 % creado desde la
+  página Presupuestos de la consola (la actividad de crédito igual se acreditó;
+  `moneypulse-monthly-5usd`, hecho). *Zero spend budget* pendiente en Terraform.
 - [x] **Corrección (2026-12-07):** las actividades de crédito de "Explore AWS" sí
   funcionan en esta cuenta — crear el budget de USD 5 acreditó **+USD 20** (USD 100 →
   USD 120), aunque el widget con las 5 actividades listadas no se localizó como tal en la
