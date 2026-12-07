@@ -2,12 +2,10 @@
 # thumbprint (https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws,
 # "For the provider URL: use https://token.actions.githubusercontent.com"). AWS stopped
 # validating against the configured thumbprint in Jul-2023 and checks the full TLS chain
-# instead (https://github.blog/changelog/2023-07-13-GitHub-actions-oidc-integration-with-aws-no-longer-requires-pinning-of-intermediate-tls-certificates/),
-# but it wasn't confirmed here whether `thumbprint_list` is still a required argument on
-# the resolved aws_iam_openid_connect_provider schema (~> 6.0). The value below is GitHub's
-# well-known root CA thumbprint, commonly used in current examples.
-# TODO: if `terraform validate`/`plan` complains about this argument (missing, deprecated,
-# or wrong format), fix it then — don't guess further here.
+# instead (https://github.blog/changelog/2023-07-13-GitHub-actions-oidc-integration-with-aws-no-longer-requires-pinning-of-intermediate-tls-certificates/).
+# Confirmed (2026-12-07): `terraform validate` and `apply` both succeeded against the real
+# account with AWS provider 6.75.0 and the thumbprint below — it's still a required
+# argument on this provider version, and GitHub's well-known root CA thumbprint works.
 resource "aws_iam_openid_connect_provider" "github" {
   url             = "https://token.actions.githubusercontent.com"
   client_id_list  = ["sts.amazonaws.com"]
