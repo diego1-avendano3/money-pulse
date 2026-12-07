@@ -300,10 +300,12 @@ paso.
 
 ### 4.7 Hallazgos de identidad del modelo de cuenta real, fuentes y preguntas abiertas
 
-Hallazgos registrados el 2026-12-03, al abrir la cuenta real (creada 2026-11-30, Free
-plan, ventana de 182 días → ~2027-05-31). Cada afirmación lleva su fuente; donde no hay
-fuente oficial, se marca explícitamente — no se adivina (CLAUDE.md, "Flag when something
-in the spec is ambiguous instead of guessing").
+Hallazgos registrados a partir del 2026-12-03, al abrir la cuenta real (creada
+2026-11-30, Free plan, ventana de 182 días → ~2027-05-31), y actualizados conforme se
+ejecuta el bootstrap de Terraform contra la cuenta real (última actualización:
+2026-12-07). Cada afirmación lleva su fuente y su fecha; donde no hay fuente oficial, se
+marca explícitamente — no se adivina (CLAUDE.md, "Flag when something in the spec is
+ambiguous instead of guessing").
 
 | Hallazgo | Fuente | Confianza |
 |---|---|---|
@@ -317,11 +319,14 @@ in the spec is ambiguous instead of guessing").
 | Claude Haiku 4.5 es invocable **in-region** en `us-east-2` vía el endpoint `bedrock-mantle` con el ID directo `anthropic.claude-haiku-4-5` (sin perfil de inferencia); Amazon Nova Pro **no** lo es (solo vía perfil geográfico) | [docs.aws.amazon.com — Claude Haiku 4.5 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.md); [docs.aws.amazon.com — Amazon Nova Pro model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.md) | Documentado — pendiente de probar en la cuenta real (Fase 2–3, no esta fase) |
 | ACM exige el certificado en `us-east-1` para CloudFront, siempre, independientemente de la región de origen de la cuenta | [docs.aws.amazon.com — Requirements for using SSL/TLS certificates with CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html) | Verificado en documentación oficial; **no verificado** si el bloqueo de región de esta cuenta permite solicitar el certificado en `us-east-1` (AWS-PLAN.md §4.4) |
 | **Corrección (2026-12-07) de un hallazgo anterior de esta tabla:** las actividades de crédito de "Explore AWS" **sí funcionan** en esta cuenta — no se encontró un widget único con las 5 actividades listadas, pero crear el budget de USD 5 (`RUNBOOK.md` §2.1) acreditó **+USD 20** (saldo: USD 100 → USD 120). Lo que se marcó "no disponible" en la revisión anterior era solo la *ausencia del widget*, no la ausencia del crédito — no se vuelve a adivinar: las actividades restantes (EC2, RDS, Lambda, Bedrock playground) se prueban cada una desde su propio servicio, no se marcan pendientes ni descartadas por adelantado | Observación directa en consola (Billing → Free Tier), 2026-12-07 | Empírico — corrige la entrada anterior de `docs/aws/RUNBOOK.md` §2 y `docs/aws/AWS-PLAN.md` §1.2 |
+| **(2026-12-07) Pregunta abierta 1 RESUELTA:** sí se pueden crear roles IAM y proveedores OIDC "clásicos" bajo este modelo de cuenta — el primer `terraform apply` de `infra/terraform/bootstrap` (tarea 4+5 de §5) creó **11 recursos** en `us-east-2`, incluido el bucket `moneypulse-tfstate-2075fe5e` y el rol `moneypulse-github-plan` con su proveedor OIDC, sin ninguna restricción del modelo de cuenta | `terraform apply` real contra la cuenta, 2026-12-07 | Empírico — resuelve la pregunta abierta 1 de esta sección |
+| Un `terraform plan`/`apply` puede fallar con `"No valid credential sources found"` (el provider AWS busca credenciales de EC2 IMDS) en una terminal donde `aws login --profile mp` no se corrió recién; en una terminal con el login recién hecho, funciona sin pasos extra. **Causa raíz no confirmada** — candidatas: vencimiento de sesión (pregunta abierta 4) o que el provider no refresca sola la credencial de `aws login` dentro de una terminal ya abierta. Procedimiento: correr `aws login --profile mp` antes de cada sesión de Terraform | Observación directa, 2026-12-07 (`docs/aws/RUNBOOK.md` §1.5) | Empírico — causa raíz pendiente |
+| En PowerShell, un argumento de Terraform con `=` dentro (p. ej. `-out=bootstrap.tfplan`) necesita comillas para no romperse: `terraform plan "-out=bootstrap.tfplan"` | Observación directa, 2026-12-07 | Empírico |
 
 **Preguntas abiertas (no se resuelven adivinando — se verifican antes de construir sobre
 ellas):**
-1. ¿Se puede crear un `aws_iam_role` / proveedor OIDC "clásico" bajo este modelo de
-   cuenta? Se prueba en la tarea 5 de §5.
+1. ~~¿Se puede crear un `aws_iam_role` / proveedor OIDC "clásico" bajo este modelo de
+   cuenta?~~ **RESUELTA (2026-12-07): sí** — ver fila de la tabla arriba.
 2. ¿El bloqueo de región de esta cuenta es una *SCP* (afecta el enrutamiento interno de
    Bedrock) o un mecanismo distinto? Relevante para Fase 2–3, no bloquea esta fase.
 3. ¿Qué es exactamente la cuenta `247011206409`, y es esta cuenta una "Management
