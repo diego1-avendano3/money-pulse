@@ -13,7 +13,17 @@ terraform {
     }
   }
 
-  # Local backend for this first apply (specs/phase-0.5.md §4.1, task 4). No block needed —
-  # local is Terraform's default. Migrating to the S3 backend created by this same module
-  # (with use_lockfile = true) is a separate, later task (phase-0.5.md task 6).
+  # specs/phase-0.5.md §4.1, task 6: migrate from the local backend (used for the first
+  # apply, task 4) to the S3 bucket this same module created, with native S3 locking
+  # (use_lockfile — no DynamoDB lock table). Backend blocks can't reference resources or
+  # variables, so the bucket name is a literal here on purpose — it carries no account ID
+  # (random_id-suffixed, state-bucket.tf). Migration itself (`terraform init
+  # -migrate-state`) is run by the human, not from here.
+  backend "s3" {
+    bucket       = "moneypulse-tfstate-2075fe5e"
+    key          = "bootstrap/terraform.tfstate"
+    region       = "us-east-2"
+    encrypt      = true
+    use_lockfile = true
+  }
 }
